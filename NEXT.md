@@ -1,11 +1,14 @@
 # Next
 
-**v0.2: join the parsers.** If `protocol` is 6, pass `&bytes[ihl * 4 .. total_length]` to `parse_tcp_header`.
+**v0.3: stateless rules.** Start with the concept: how a firewall rule matches a packet, and in what order rules are checked.
 
-Left in v0.2 after that:
-- UDP header (protocol 17).
-- `Packet` struct and `parse(&[u8]) -> Result<Packet, ParseError>`.
-- `ParseError` enum instead of `String`: too short, bad version, bad IHL, truncated, fragmented.
-- Real captured packets in `tests/fixtures/*.hex`.
+Pieces in v0.3:
+- `Verdict` enum: `Accept` / `Drop`.
+- Load `layerwall.toml` (serde + toml): rules, allowlist, default verdict.
+- `check(&Packet, &Config) -> Verdict`: match on IP/CIDR (`ipnet`), port, protocol.
+- Origin lockdown: ports 80/443 only from Cloudflare IP ranges.
+- Unit tests for every rule type, reusing `tests/fixtures`.
 
-Out of scope here: IP options, fragmentation, IPv6, checksums.
+Decisions to make first: rule order (first match wins?), default verdict, what happens to parse errors and fragments.
+
+Also: start `LEARNED.md` with what I learned in v0.2.
