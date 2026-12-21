@@ -145,8 +145,42 @@ pub fn parse_tcp_header(data: &[u8]) -> Result<TcpHeader, String> {
 }
 
 #[derive(Debug)]
+pub struct UdpHeader {
+    src_port: u16,
+    dst_port: u16,
+    length: u16,
+}
+
+pub fn parse_udp_header(data: &[u8]) -> Result<UdpHeader, String> {
+    //check amount of data received
+    if data.len() < 8 {
+        return Err(format!(
+            "Minimum size for udp header is 8, got {}",
+            data.len()
+        ));
+    }
+    let src_port: u16 = u16::from_be_bytes([data[0], data[1]]);
+    let dst_port: u16 = u16::from_be_bytes([data[2], data[3]]);
+    let length: u16 = u16::from_be_bytes([data[4], data[5]]);
+    //length can't be smaller than the header or bigger than the bytes received
+    if length < 8 || usize::from(length) > data.len() {
+        return Err(format!(
+            "udp length indicates {}, minimum is 8 and packet has {} bytes",
+            length,
+            data.len()
+        ));
+    }
+    Ok(UdpHeader {
+        src_port,
+        dst_port,
+        length,
+    })
+}
+
+#[derive(Debug)]
 pub enum Transport {
     Tcp(TcpHeader),
+    Udp(UdpHeader),
     Other(u8),
 }
 
@@ -167,6 +201,7 @@ pub fn parse(bytes: &[u8]) -> Result<Packet, String> {
     //transport by protocol number
     let transport = match ip.protocol {
         6 => Transport::Tcp(parse_tcp_header(payload)?),
+        17 => Transport::Udp(parse_udp_header(payload)?),
         other => Transport::Other(other),
     };
 

@@ -19,7 +19,9 @@ fn syn_packet() -> Vec<u8> {
 
 // Names of the flags that are set, in header order.
 fn flags_set(offset_and_flags: &str) -> Vec<&'static str> {
-    let f = parse_tcp_header(&tcp_bytes(offset_and_flags)).unwrap().flags;
+    let f = parse_tcp_header(&tcp_bytes(offset_and_flags))
+        .unwrap()
+        .flags;
     [
         ("urg", f.urg),
         ("ack", f.ack),
@@ -166,6 +168,50 @@ fn tcp_accepts_payload_after_header() {
     assert_eq!(parse_tcp_header(&bytes).unwrap().data_offset, 5);
 }
 
+// ---------- UDP ----------
+
+// 8-byte UDP header: 54321 -> 53, length 8, no checksum.
+fn udp_bytes() -> Vec<u8> {
+    readhex("d431003500080000").unwrap()
+}
+
+#[test]
+fn udp_reads_all_fields() {
+    let udp = parse_udp_header(&udp_bytes()).unwrap();
+    assert_eq!(udp.src_port, 54321);
+    assert_eq!(udp.dst_port, 53);
+    assert_eq!(udp.length, 8);
+}
+
+#[test]
+fn udp_rejects_every_truncated_length() {
+    let bytes = udp_bytes();
+    for len in 0..bytes.len() {
+        assert!(parse_udp_header(&bytes[..len]).is_err(), "len {len}");
+    }
+}
+
+#[test]
+fn udp_rejects_length_below_header() {
+    let mut b = udp_bytes();
+    b[5] = 4;
+    assert!(parse_udp_header(&b).is_err());
+}
+
+#[test]
+fn udp_rejects_length_beyond_data() {
+    let mut b = udp_bytes();
+    b[5] = 20; // claims 20 bytes, we have 8
+    assert!(parse_udp_header(&b).is_err());
+}
+
+#[test]
+fn udp_accepts_bytes_after_length() {
+    let mut b = udp_bytes();
+    b.extend([0; 4]);
+    assert_eq!(parse_udp_header(&b).unwrap().length, 8);
+}
+
 // ---------- parse ----------
 
 #[test]
@@ -179,6 +225,17 @@ fn parse_joins_ipv4_and_tcp() {
             assert!(tcp.flags.syn);
         }
         other => panic!("expected tcp, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_joins_ipv4_and_udp() {
+    // 192.168.0.1 -> 192.168.0.199, proto 17, total_length 28
+    let mut p = readhex("4500001c1c46400040110000c0a80001c0a800c7").unwrap();
+    p.extend(udp_bytes());
+    match parse(&p).unwrap().transport {
+        Transport::Udp(udp) => assert_eq!(udp.dst_port, 53),
+        other => panic!("expected udp, got {other:?}"),
     }
 }
 
