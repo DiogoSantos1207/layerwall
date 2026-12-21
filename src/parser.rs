@@ -1,3 +1,4 @@
+use std::fmt;
 use std::net::Ipv4Addr;
 
 #[derive(Debug)]
@@ -11,43 +12,38 @@ pub struct Ipv4Header {
     dst: Ipv4Addr,
 }
 
-pub fn parse_ipv4_header(vec: &[u8]) -> Result<Ipv4Header, String> {
+pub fn parse_ipv4_header(vec: &[u8]) -> Result<Ipv4Header, ParseError> {
     if vec.len() < 20 {
-        return Err(format!(
-            "ipv4 packet header too short, only {} bytes long, needed 20",
-            vec.len(),
-        ));
+        return Err(ParseError::Ipv4TooShort { got: vec.len() });
     }
     let version = vec[0] >> 4;
     if version != 4 {
-        return Err(format!("bad version: {}", version));
+        return Err(ParseError::BadVersion(version));
     }
     let ihl = vec[0] & 0x0F;
     if !(5..=15).contains(&ihl) || usize::from(ihl) * 4 > vec.len() {
-        return Err(format!(
-            "minimum total words is 5, maximum 15, ihl indicates {}, and the packet has {} real words",
+        return Err(ParseError::BadIhl {
             ihl,
-            (vec.len() / 4)
-        ));
+            len: vec.len(),
+        });
     }
     let total_length = u16::from_be_bytes([vec[2], vec[3]]);
     if total_length < 20
         || usize::from(total_length) > vec.len()
         || usize::from(ihl * 4) > usize::from(total_length)
     {
-        return Err(format!(
-            "minimum total bytes is 20, packet total_length indicates {} and header length indicates {} and total real packet bytes are {}",
+        return Err(ParseError::BadTotalLength {
             total_length,
-            ihl * 4,
-            vec.len(),
-        ));
+            header_len: usize::from(ihl) * 4,
+            len: vec.len(),
+        });
     }
     let word = u16::from_be_bytes([vec[6], vec[7]]);
     let mf = (word >> 13) & 1;
     let frag_offset = word & 0x1FFF;
     let fragmented = mf == 1 || frag_offset != 0;
     if fragmented {
-        return Err("fragmented byte, out of scope for now".to_string());
+        return Err(ParseError::Fragmented);
     }
     let ttl = vec[8];
     let protocol = vec[9];
@@ -101,12 +97,9 @@ fn create_tcp_flag_struct(slice: &u8) -> TcpFlags {
     }
 }
 
-pub fn parse_tcp_header(data: &[u8]) -> Result<TcpHeader, String> {
+pub fn parse_tcp_header(data: &[u8]) -> Result<TcpHeader, ParseError> {
     if data.len() < 20 {
-        return Err(format!(
-            "tcpheader received has {}, required 20",
-            data.len()
-        ));
+        return Err(ParseError::TcpTooShort { got: data.len() });
     }
     //ports
     let src_port: u16 = u16::from_be_bytes([data[0], data[1]]);
@@ -118,11 +111,10 @@ pub fn parse_tcp_header(data: &[u8]) -> Result<TcpHeader, String> {
     //data offset
     let data_offset: u8 = data[12] >> 4;
     if !(5..=15).contains(&data_offset) || usize::from(data_offset * 4) > data.len() {
-        return Err(format!(
-            "data_offset indicates {}, minimum is 5 maximum is 15 and packet has {} real words",
-            data_offset,
-            data.len() / 4,
-        ));
+        return Err(ParseError::BadDataOffset {
+            offset: data_offset,
+            len: data.len(),
+        });
     }
 
     //reserved bits
@@ -151,24 +143,20 @@ pub struct UdpHeader {
     length: u16,
 }
 
-pub fn parse_udp_header(data: &[u8]) -> Result<UdpHeader, String> {
+pub fn parse_udp_header(data: &[u8]) -> Result<UdpHeader, ParseError> {
     //check amount of data received
     if data.len() < 8 {
-        return Err(format!(
-            "Minimum size for udp header is 8, got {}",
-            data.len()
-        ));
+        return Err(ParseError::UdpTooShort { got: data.len() });
     }
     let src_port: u16 = u16::from_be_bytes([data[0], data[1]]);
     let dst_port: u16 = u16::from_be_bytes([data[2], data[3]]);
     let length: u16 = u16::from_be_bytes([data[4], data[5]]);
     //length can't be smaller than the header or bigger than the bytes received
     if length < 8 || usize::from(length) > data.len() {
-        return Err(format!(
-            "udp length indicates {}, minimum is 8 and packet has {} bytes",
+        return Err(ParseError::BadUdpLength {
             length,
-            data.len()
-        ));
+            len: data.len(),
+        });
     }
     Ok(UdpHeader {
         src_port,
@@ -190,7 +178,7 @@ pub struct Packet {
     pub transport: Transport,
 }
 
-pub fn parse(bytes: &[u8]) -> Result<Packet, String> {
+pub fn parse(bytes: &[u8]) -> Result<Packet, ParseError> {
     let ip = parse_ipv4_header(bytes)?;
 
     //payload: after ip header, up to total_length
@@ -207,6 +195,85 @@ pub fn parse(bytes: &[u8]) -> Result<Packet, String> {
 
     Ok(Packet { ip, transport })
 }
+#[derive(Debug)]
+pub enum ParseError {
+    //ipv4
+    Ipv4TooShort {
+        got: usize,
+    },
+    BadVersion(u8),
+    BadIhl {
+        ihl: u8,
+        len: usize,
+    },
+    BadTotalLength {
+        total_length: u16,
+        header_len: usize,
+        len: usize,
+    },
+    Fragmented,
+    //tcp
+    TcpTooShort {
+        got: usize,
+    },
+    BadDataOffset {
+        offset: u8,
+        len: usize,
+    },
+    //udp
+    UdpTooShort {
+        got: usize,
+    },
+    BadUdpLength {
+        length: u16,
+        len: usize,
+    },
+}
 
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            ParseError::Ipv4TooShort { got } => write!(
+                f,
+                "ipv4 packet header too short, only {} bytes long, needed 20",
+                got
+            ),
+            ParseError::BadVersion(version) => write!(f, "bad version: {}", version),
+            ParseError::BadIhl { ihl, len } => write!(
+                f,
+                "minimum total words is 5, maximum 15, ihl indicates {}, and the packet has {} real words",
+                ihl,
+                len / 4
+            ),
+            ParseError::BadTotalLength {
+                total_length,
+                header_len,
+                len,
+            } => write!(
+                f,
+                "minimum total bytes is 20, packet total_length indicates {} and header length indicates {} and total real packet bytes are {}",
+                total_length, header_len, len
+            ),
+            ParseError::Fragmented => write!(f, "fragmented packet, out of scope for now"),
+            ParseError::TcpTooShort { got } => {
+                write!(f, "tcpheader received has {}, required 20", got)
+            }
+            ParseError::BadDataOffset { offset, len } => write!(
+                f,
+                "data_offset indicates {}, minimum is 5 maximum is 15 and packet has {} real words",
+                offset,
+                len / 4
+            ),
+            ParseError::UdpTooShort { got } => {
+                write!(f, "Minimum size for udp header is 8, got {}", got)
+            }
+            ParseError::BadUdpLength { length, len } => write!(
+                f,
+                "udp length indicates {}, minimum is 8 and packet has {} bytes",
+                length, len
+            ),
+        }
+    }
+}
 #[cfg(test)]
 mod packet_tests;

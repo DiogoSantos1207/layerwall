@@ -54,7 +54,15 @@ fn ipv4_reads_all_fields() {
 fn ipv4_rejects_every_truncated_length() {
     let packet = syn_packet();
     for len in 0..packet.len() {
-        assert!(parse_ipv4_header(&packet[..len]).is_err(), "len {len}");
+        let err = parse_ipv4_header(&packet[..len]).unwrap_err();
+        if len < 20 {
+            assert!(matches!(err, ParseError::Ipv4TooShort { got } if got == len));
+        } else {
+            assert!(
+                matches!(err, ParseError::BadTotalLength { .. }),
+                "len {len}"
+            );
+        }
     }
 }
 
@@ -62,21 +70,30 @@ fn ipv4_rejects_every_truncated_length() {
 fn ipv4_rejects_bad_version() {
     let mut p = syn_packet();
     p[0] = 0x65;
-    assert!(parse_ipv4_header(&p).is_err());
+    assert!(matches!(
+        parse_ipv4_header(&p),
+        Err(ParseError::BadVersion(6))
+    ));
 }
 
 #[test]
 fn ipv4_rejects_ihl_too_small() {
     let mut p = syn_packet();
     p[0] = 0x44;
-    assert!(parse_ipv4_header(&p).is_err());
+    assert!(matches!(
+        parse_ipv4_header(&p),
+        Err(ParseError::BadIhl { ihl: 4, .. })
+    ));
 }
 
 #[test]
 fn ipv4_rejects_ihl_longer_than_packet() {
     let mut p = syn_packet();
     p[0] = 0x4f; // claims 60 bytes, we have 40
-    assert!(parse_ipv4_header(&p).is_err());
+    assert!(matches!(
+        parse_ipv4_header(&p),
+        Err(ParseError::BadIhl { ihl: 15, len: 40 })
+    ));
 }
 
 #[test]
@@ -84,7 +101,14 @@ fn ipv4_rejects_total_length_smaller_than_header() {
     let mut p = syn_packet();
     p[0] = 0x46; // 24-byte header
     p[3] = 20;
-    assert!(parse_ipv4_header(&p).is_err());
+    assert!(matches!(
+        parse_ipv4_header(&p),
+        Err(ParseError::BadTotalLength {
+            total_length: 20,
+            header_len: 24,
+            ..
+        })
+    ));
 }
 
 #[test]
@@ -105,10 +129,10 @@ fn ipv4_accepts_padding_after_packet() {
 fn ipv4_rejects_fragments() {
     let mut p = syn_packet();
     p[6] = 0x20; // MF set
-    assert!(parse_ipv4_header(&p).is_err());
+    assert!(matches!(parse_ipv4_header(&p), Err(ParseError::Fragmented)));
     p[6] = 0x00;
     p[7] = 0x01; // offset 1
-    assert!(parse_ipv4_header(&p).is_err());
+    assert!(matches!(parse_ipv4_header(&p), Err(ParseError::Fragmented)));
 }
 
 // ---------- TCP ----------
@@ -149,15 +173,25 @@ fn tcp_ignores_ece_cwr_and_reserved_bits() {
 
 #[test]
 fn tcp_rejects_bad_offsets() {
-    assert!(parse_tcp_header(&tcp_bytes("4002")).is_err()); // below minimum
-    assert!(parse_tcp_header(&tcp_bytes("f002")).is_err()); // 60 bytes, we have 20
+    assert!(matches!(
+        parse_tcp_header(&tcp_bytes("4002")),
+        Err(ParseError::BadDataOffset { offset: 4, .. })
+    )); // below minimum
+    assert!(matches!(
+        parse_tcp_header(&tcp_bytes("f002")),
+        Err(ParseError::BadDataOffset {
+            offset: 15,
+            len: 20
+        })
+    )); // 60 bytes, we have 20
 }
 
 #[test]
 fn tcp_rejects_every_truncated_length() {
     let bytes = tcp_bytes("5002");
     for len in 0..bytes.len() {
-        assert!(parse_tcp_header(&bytes[..len]).is_err(), "len {len}");
+        let err = parse_tcp_header(&bytes[..len]).unwrap_err();
+        assert!(matches!(err, ParseError::TcpTooShort { got } if got == len));
     }
 }
 
@@ -187,7 +221,8 @@ fn udp_reads_all_fields() {
 fn udp_rejects_every_truncated_length() {
     let bytes = udp_bytes();
     for len in 0..bytes.len() {
-        assert!(parse_udp_header(&bytes[..len]).is_err(), "len {len}");
+        let err = parse_udp_header(&bytes[..len]).unwrap_err();
+        assert!(matches!(err, ParseError::UdpTooShort { got } if got == len));
     }
 }
 
@@ -195,14 +230,20 @@ fn udp_rejects_every_truncated_length() {
 fn udp_rejects_length_below_header() {
     let mut b = udp_bytes();
     b[5] = 4;
-    assert!(parse_udp_header(&b).is_err());
+    assert!(matches!(
+        parse_udp_header(&b),
+        Err(ParseError::BadUdpLength { length: 4, .. })
+    ));
 }
 
 #[test]
 fn udp_rejects_length_beyond_data() {
     let mut b = udp_bytes();
     b[5] = 20; // claims 20 bytes, we have 8
-    assert!(parse_udp_header(&b).is_err());
+    assert!(matches!(
+        parse_udp_header(&b),
+        Err(ParseError::BadUdpLength { length: 20, len: 8 })
+    ));
 }
 
 #[test]
@@ -262,7 +303,10 @@ fn parse_starts_tcp_after_ip_options() {
 fn parse_rejects_tcp_cut_by_total_length() {
     let mut p = syn_packet();
     p[3] = 30; // only 10 bytes for tcp
-    assert!(parse(&p).is_err());
+    assert!(matches!(
+        parse(&p),
+        Err(ParseError::TcpTooShort { got: 10 })
+    ));
 }
 
 #[test]
@@ -270,4 +314,15 @@ fn parse_keeps_other_protocols() {
     let mut p = syn_packet();
     p[9] = 1; // icmp
     assert!(matches!(parse(&p).unwrap().transport, Transport::Other(1)));
+}
+
+// ---------- ParseError ----------
+
+#[test]
+fn parse_error_display_messages() {
+    assert_eq!(ParseError::BadVersion(6).to_string(), "bad version: 6");
+    assert_eq!(
+        ParseError::UdpTooShort { got: 3 }.to_string(),
+        "Minimum size for udp header is 8, got 3"
+    );
 }
