@@ -19,9 +19,14 @@ fn syn_packet() -> Vec<u8> {
 
 // Names of the flags that are set, in header order.
 fn flags_set(offset_and_flags: &str) -> Vec<&'static str> {
-    let f = parse_tcp_header(&tcp_bytes(offset_and_flags))
-        .unwrap()
-        .flags;
+    flag_names(
+        &parse_tcp_header(&tcp_bytes(offset_and_flags))
+            .unwrap()
+            .flags,
+    )
+}
+
+fn flag_names(f: &TcpFlags) -> Vec<&'static str> {
     [
         ("urg", f.urg),
         ("ack", f.ack),
@@ -325,4 +330,83 @@ fn parse_error_display_messages() {
         ParseError::UdpTooShort { got: 3 }.to_string(),
         "Minimum size for udp header is 8, got 3"
     );
+}
+
+// ---------- real captures (tests/fixtures) ----------
+// 192.168.1.73 = my machine, 1.1.1.1 = Cloudflare. Values cross-checked in Wireshark.
+
+const MY_IP: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 73);
+const CLOUDFLARE: Ipv4Addr = Ipv4Addr::new(1, 1, 1, 1);
+
+fn fixture(hex: &str) -> Packet {
+    parse(&readhex(hex.trim()).unwrap()).unwrap()
+}
+
+fn fixture_tcp(hex: &str) -> (Ipv4Header, TcpHeader) {
+    let packet = fixture(hex);
+    match packet.transport {
+        Transport::Tcp(tcp) => (packet.ip, tcp),
+        other => panic!("expected tcp, got {other:?}"),
+    }
+}
+
+#[test]
+fn fixture_tcp_syn() {
+    let (ip, tcp) = fixture_tcp(include_str!("../../tests/fixtures/tcp_syn.hex"));
+    assert_eq!((ip.src, ip.dst), (MY_IP, CLOUDFLARE));
+    assert_eq!(ip.ttl, 64);
+    assert_eq!((tcp.src_port, tcp.dst_port), (62982, 443));
+    assert_eq!(tcp.sequence_number, 0xec5514b7);
+    assert_eq!(tcp.data_offset, 11); // 44 bytes: mss, wscale, timestamps, sack
+    assert_eq!(flag_names(&tcp.flags), ["syn"]); // ece+cwr also set, ignored
+    assert_eq!(tcp.window, 65535);
+}
+
+#[test]
+fn fixture_tcp_synack() {
+    let (ip, tcp) = fixture_tcp(include_str!("../../tests/fixtures/tcp_synack.hex"));
+    assert_eq!((ip.src, ip.dst), (CLOUDFLARE, MY_IP));
+    assert_eq!(ip.ttl, 60);
+    assert_eq!((tcp.src_port, tcp.dst_port), (443, 62982));
+    assert_eq!(tcp.acknowledgment_number, 0xec5514b7 + 1); // syn seq + 1
+    assert_eq!(tcp.data_offset, 10);
+    assert_eq!(flag_names(&tcp.flags), ["ack", "syn"]);
+}
+
+#[test]
+fn fixture_tcp_data() {
+    let (ip, tcp) = fixture_tcp(include_str!("../../tests/fixtures/tcp_data.hex"));
+    assert_eq!(ip.total_length, 353);
+    assert_eq!(tcp.sequence_number, 0xec5514b7 + 1);
+    assert_eq!(tcp.acknowledgment_number, 0xa4267004 + 1); // synack seq + 1
+    assert_eq!(tcp.data_offset, 8);
+    assert_eq!(flag_names(&tcp.flags), ["ack", "psh"]);
+}
+
+#[test]
+fn fixture_tcp_fin() {
+    let (_, tcp) = fixture_tcp(include_str!("../../tests/fixtures/tcp_fin.hex"));
+    assert_eq!((tcp.src_port, tcp.dst_port), (62982, 443));
+    assert_eq!(flag_names(&tcp.flags), ["ack", "fin"]);
+}
+
+#[test]
+fn fixture_udp_dns() {
+    let packet = fixture(include_str!("../../tests/fixtures/udp_dns.hex"));
+    assert_eq!((packet.ip.src, packet.ip.dst), (MY_IP, CLOUDFLARE));
+    match packet.transport {
+        Transport::Udp(udp) => {
+            assert_eq!((udp.src_port, udp.dst_port), (55522, 53));
+            assert_eq!(udp.length, 48); // total_length 68 - 20
+        }
+        other => panic!("expected udp, got {other:?}"),
+    }
+}
+
+#[test]
+fn fixture_icmp_ping() {
+    let packet = fixture(include_str!("../../tests/fixtures/icmp_ping.hex"));
+    assert_eq!(packet.ip.total_length, 84);
+    assert_eq!(packet.ip.ttl, 64);
+    assert!(matches!(packet.transport, Transport::Other(1)));
 }
