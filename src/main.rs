@@ -1,36 +1,36 @@
 mod input;
 mod parser;
 use std::env;
+use std::process;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    if args.len() != 3 {
-        eprintln!("usage: layerwall <hex> <ip_header|tcp_header>");
-        return;
-    }
-    let hex: &str = &args[1];
-    let mode: &str = &args[2];
+    let usage = "usage: layerwall hex <hex>";
 
-    let data: Vec<u8> = match input::hex::readhex(hex) {
+    //mode is the first argument
+    match args.get(1).map(String::as_str) {
+        Some("hex") if args.len() == 3 => run_hex(&args[2]),
+        _ => {
+            eprintln!("{usage}");
+            process::exit(1);
+        }
+    }
+}
+
+fn run_hex(hex: &str) {
+    let bytes: Vec<u8> = match input::hex::readhex(hex) {
         Ok(bytes) => bytes,
         Err(e) => {
             eprintln!("bad hex: {e}");
-            return;
+            process::exit(1);
         }
     };
 
-    //for debug purposes: the hex must start at the header being parsed
-    if mode == "ip_header" {
-        match parser::parse_ipv4_header(&data) {
-            Ok(header) => println!("{:#?}", header),
-            Err(e) => eprintln!("bad ip header: {e}"),
+    match parser::parse(&bytes) {
+        Ok(packet) => println!("{:#?}", packet),
+        Err(e) => {
+            eprintln!("bad packet: {e}");
+            process::exit(1);
         }
-    } else if mode == "tcp_header" {
-        match parser::parse_tcp_header(&data) {
-            Ok(header) => println!("{:#?}", header),
-            Err(e) => eprintln!("bad tcp header: {e}"),
-        }
-    } else {
-        eprintln!("unknown mode: {mode}");
     }
 }

@@ -1,15 +1,3 @@
-use std::fmt;
-pub struct HexData {
-    pub values: Vec<u8>,
-}
-impl fmt::Display for HexData {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for byte in &self.values {
-            write!(f, "{:02x}", byte)?;
-        }
-        Ok(())
-    }
-}
 pub fn readhex(hex: &str) -> Result<Vec<u8>, String> {
     //ignore whitespace at the ends (e.g. newline from a file)
     let hex = hex.trim();
