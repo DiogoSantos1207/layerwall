@@ -144,24 +144,33 @@ pub fn parse_tcp_header(data: &[u8]) -> Result<TcpHeader, String> {
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::input::hex::readhex;
+#[derive(Debug)]
+pub enum Transport {
+    Tcp(TcpHeader),
+    Other(u8),
+}
 
-    #[test]
-    fn syn_sets_only_syn() {
-        let bytes = readhex("3039005000000001000000005002faf000000000").unwrap();
-        let tcp = parse_tcp_header(&bytes).unwrap();
-        assert!(tcp.flags.syn);
-        assert!(!tcp.flags.ack);
-    }
+#[derive(Debug)]
+pub struct Packet {
+    pub ip: Ipv4Header,
+    pub transport: Transport,
+}
 
-    #[test]
-    fn rejects_offset_too_small() {
-        let bytes = readhex("3039005000000001000000004002faf000000000").unwrap();
-        assert!(parse_tcp_header(&bytes).is_err());
-    }
+pub fn parse(bytes: &[u8]) -> Result<Packet, String> {
+    let ip = parse_ipv4_header(bytes)?;
+
+    //payload: after ip header, up to total_length
+    let start = usize::from(ip.ihl) * 4;
+    let end = usize::from(ip.total_length);
+    let payload = &bytes[start..end];
+
+    //transport by protocol number
+    let transport = match ip.protocol {
+        6 => Transport::Tcp(parse_tcp_header(payload)?),
+        other => Transport::Other(other),
+    };
+
+    Ok(Packet { ip, transport })
 }
 
 #[cfg(test)]

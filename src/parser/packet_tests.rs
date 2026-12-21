@@ -165,3 +165,52 @@ fn tcp_accepts_payload_after_header() {
     bytes.extend(b"Hello");
     assert_eq!(parse_tcp_header(&bytes).unwrap().data_offset, 5);
 }
+
+// ---------- parse ----------
+
+#[test]
+fn parse_joins_ipv4_and_tcp() {
+    let packet = parse(&syn_packet()).unwrap();
+    assert_eq!(packet.ip.src, Ipv4Addr::new(192, 168, 0, 1));
+    match packet.transport {
+        Transport::Tcp(tcp) => {
+            assert_eq!(tcp.src_port, 12345);
+            assert_eq!(tcp.dst_port, 80);
+            assert!(tcp.flags.syn);
+        }
+        other => panic!("expected tcp, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_ignores_padding_after_total_length() {
+    let mut p = syn_packet();
+    p.extend([0; 6]);
+    assert!(matches!(parse(&p).unwrap().transport, Transport::Tcp(_)));
+}
+
+#[test]
+fn parse_starts_tcp_after_ip_options() {
+    let mut p = syn_packet();
+    p[0] = 0x46; // 24-byte header
+    p[3] = 44;
+    p.splice(20..20, [0x01; 4]); // 4 NOP options
+    match parse(&p).unwrap().transport {
+        Transport::Tcp(tcp) => assert_eq!(tcp.dst_port, 80),
+        other => panic!("expected tcp, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_rejects_tcp_cut_by_total_length() {
+    let mut p = syn_packet();
+    p[3] = 30; // only 10 bytes for tcp
+    assert!(parse(&p).is_err());
+}
+
+#[test]
+fn parse_keeps_other_protocols() {
+    let mut p = syn_packet();
+    p[9] = 1; // icmp
+    assert!(matches!(parse(&p).unwrap().transport, Transport::Other(1)));
+}
