@@ -1,5 +1,6 @@
 mod input;
 mod parser;
+mod rules;
 use std::env;
 use std::process;
 
