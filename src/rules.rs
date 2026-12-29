@@ -146,16 +146,5 @@ pub fn check(packet: &Packet, config: &Config) -> Verdict {
     config.general.default_verdict
 }
 
-pub fn tcp_port_23() -> Rule {
-    Rule {
-        action: Verdict::Drop,
-        src: None,
-        dst: None,
-        proto: Some(Proto::Tcp),
-        src_port: None,
-        dst_port: Some(23),
-    }
-}
-
 #[cfg(test)]
 mod tests;

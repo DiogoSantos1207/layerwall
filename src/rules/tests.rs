@@ -126,11 +126,6 @@ fn all_conditions_must_match() {
     assert!(!rule_matches(&wrong_port, &syn()));
 }
 
-#[test]
-fn telnet_rule() {
-    assert!(!rule_matches(&tcp_port_23(), &syn())); // 443, not 23
-}
-
 fn config(text: &str) -> Config {
     crate::config::from_str(text).unwrap()
 }
