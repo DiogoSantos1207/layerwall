@@ -8,8 +8,8 @@ pub struct Ipv4Header {
     total_length: u16,
     protocol: u8,
     ttl: u8,
-    src: Ipv4Addr,
-    dst: Ipv4Addr,
+    pub src: Ipv4Addr,
+    pub dst: Ipv4Addr,
 }
 
 pub fn parse_ipv4_header(vec: &[u8]) -> Result<Ipv4Header, ParseError> {
@@ -71,8 +71,8 @@ struct TcpFlags {
 
 #[derive(Debug)]
 pub struct TcpHeader {
-    src_port: u16,
-    dst_port: u16,
+    pub src_port: u16,
+    pub dst_port: u16,
     sequence_number: u32,
     acknowledgment_number: u32,
     data_offset: u8,
@@ -138,8 +138,8 @@ pub fn parse_tcp_header(data: &[u8]) -> Result<TcpHeader, ParseError> {
 
 #[derive(Debug)]
 pub struct UdpHeader {
-    src_port: u16,
-    dst_port: u16,
+    pub src_port: u16,
+    pub dst_port: u16,
     length: u16,
 }
 
