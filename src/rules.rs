@@ -1,13 +1,18 @@
 use crate::parser::{Packet, Transport};
 use ipnet::Ipv4Net;
+use serde::Deserialize;
 
-#[derive(Debug, PartialEq)]
+//"accept" / "drop" in the config
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Verdict {
     Accept,
     Drop,
 }
 
-#[derive(Debug, PartialEq)]
+//"tcp" / "udp" / "icmp" in the config
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Proto {
     Tcp,
     Udp,
@@ -15,7 +20,9 @@ pub enum Proto {
 }
 
 //conditions set to None match anything
-#[derive(Debug)]
+//unknown keys give an error, ex: dst_prot instead of dst_port
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Rule {
     pub action: Verdict,
     pub src: Option<Ipv4Net>,

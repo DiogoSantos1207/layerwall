@@ -4,4 +4,6 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-ipnet = "2.12.3"
+ipnet = { version = "2.12.3", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"

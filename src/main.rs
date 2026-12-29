@@ -1,3 +1,4 @@
+mod config;
 mod input;
 mod parser;
 mod rules;

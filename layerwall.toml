@@ -1,0 +1,19 @@
+#rules are checked top to bottom, first match wins
+
+#block telnet
+[[rule]]
+action = "drop"
+proto = "tcp"
+dst_port = 23
+
+#block a lab attacker
+[[rule]]
+action = "drop"
+src = "10.0.0.66/32"
+
+#allow dns from the lan
+[[rule]]
+action = "accept"
+src = "192.168.0.0/16"
+proto = "udp"
+dst_port = 53
