@@ -1,14 +1,19 @@
 # Next
 
-**v0.3: stateless rules.** Start with the concept: how a firewall rule matches a packet, and in what order rules are checked.
+v0.3 is done: `cargo run -- hex <hex>` parses the packet, loads `layerwall.toml` and prints the verdict.
 
-Pieces in v0.3:
-- `Verdict` enum: `Accept` / `Drop`.
-- Load `layerwall.toml` (serde + toml): rules, allowlist, default verdict.
-- `check(&Packet, &Config) -> Verdict`: match on IP/CIDR (`ipnet`), port, protocol.
-- Origin lockdown: ports 80/443 only from Cloudflare IP ranges.
-- Unit tests for every rule type, reusing `tests/fixtures`.
+Take a short break first. v0.4 has the hardest concepts.
 
-Decisions to make first: rule order (first match wins?), default verdict, what happens to parse errors and fragments.
+**v0.4: pcap reader + conntrack.** Start with the concept: the pcap file format, then the TCP state machine.
 
-Also: start `LEARNED.md` with what I learned in v0.2.
+Pieces in v0.4:
+- pcap reader by hand: 24-byte global header, 16-byte header per packet, skip the 14-byte Ethernet header when link type = 1.
+- `cargo run -- pcap capture.pcap`: run every packet through `check()`.
+- Capture a real `.pcap` (a few curl requests) for `tests/fixtures`.
+- Conntrack: a table keyed by 5-tuple (src ip, src port, dst ip, dst port, proto).
+- TCP states: handshake (SYN, SYN-ACK, ACK), established, teardown (FIN, RST).
+- Drop packets that don't fit a connection, and NULL / Xmas / SYN+FIN / SYN+RST flags.
+
+Decisions to make first: which states to track, when a connection is forgotten (timeouts), what to do with a packet in the middle of an unknown connection.
+
+Also: read the v0.3 part of `LEARNED.md` and rewrite it in my own words.
