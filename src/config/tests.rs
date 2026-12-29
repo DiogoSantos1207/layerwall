@@ -18,6 +18,30 @@ fn loads_the_example_config() {
 
     //dns, keeps file order
     assert_eq!(config.rules[2].action, Verdict::Accept);
+
+    //sections
+    assert_eq!(config.general.default_verdict, Verdict::Accept);
+    assert!(config.origin_lockdown.enabled);
+    assert_eq!(config.origin_lockdown.ports, vec![80, 443]);
+}
+
+#[test]
+fn missing_sections_use_defaults() {
+    let config = from_str("").unwrap();
+    assert_eq!(config.general.default_verdict, Verdict::Accept);
+    assert!(!config.origin_lockdown.enabled);
+}
+
+#[test]
+fn reads_default_drop() {
+    let config = from_str("[general]\ndefault_verdict = \"drop\"\n").unwrap();
+    assert_eq!(config.general.default_verdict, Verdict::Drop);
+}
+
+#[test]
+fn rejects_unknown_section() {
+    //[[rules]] instead of [[rule]]
+    assert!(from_str("[[rules]]\naction = \"drop\"\n").is_err());
 }
 
 #[test]

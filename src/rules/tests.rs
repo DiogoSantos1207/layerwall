@@ -130,3 +130,91 @@ fn all_conditions_must_match() {
 fn telnet_rule() {
     assert!(!rule_matches(&tcp_port_23(), &syn())); // 443, not 23
 }
+
+fn config(text: &str) -> Config {
+    crate::config::from_str(text).unwrap()
+}
+
+fn ip(s: &str) -> Ipv4Addr {
+    s.parse().unwrap()
+}
+
+const LOCKDOWN: &str = "[origin_lockdown]\nenabled = true\nports = [80, 443]\n";
+
+#[test]
+fn bogon_sources_are_dropped() {
+    for src in [
+        "0.1.2.3",
+        "127.0.0.1",
+        "224.0.0.1",
+        "240.0.0.1",
+        "255.255.255.255",
+    ] {
+        let mut packet = syn();
+        packet.ip.src = ip(src);
+        assert_eq!(check(&packet, &config("")), Verdict::Drop, "{src}");
+    }
+}
+
+#[test]
+fn bogon_edges() {
+    assert!(!is_bogon(ip("1.0.0.0")));
+    assert!(!is_bogon(ip("126.255.255.255")));
+    assert!(!is_bogon(ip("128.0.0.0")));
+    assert!(!is_bogon(ip("223.255.255.255")));
+    assert!(!is_bogon(ip("10.0.0.1"))); // private is not a bogon
+}
+
+#[test]
+fn lockdown_drops_direct_web_traffic() {
+    assert_eq!(check(&syn(), &config(LOCKDOWN)), Verdict::Drop);
+}
+
+#[test]
+fn lockdown_accepts_cloudflare() {
+    let mut packet = syn();
+    packet.ip.src = ip("162.158.1.1");
+    assert_eq!(check(&packet, &config(LOCKDOWN)), Verdict::Accept);
+}
+
+#[test]
+fn lockdown_ignores_other_ports_and_icmp() {
+    assert_eq!(check(&dns(), &config(LOCKDOWN)), Verdict::Accept); // port 53
+    assert_eq!(check(&ping(), &config(LOCKDOWN)), Verdict::Accept); // no ports
+}
+
+#[test]
+fn lockdown_off() {
+    assert_eq!(check(&syn(), &config("")), Verdict::Accept);
+}
+
+#[test]
+fn rules_cannot_skip_lockdown() {
+    let text = format!("{LOCKDOWN}[[rule]]\naction = \"accept\"\n");
+    assert_eq!(check(&syn(), &config(&text)), Verdict::Drop);
+}
+
+#[test]
+fn first_match_wins() {
+    let drop_first = "[[rule]]\naction = \"drop\"\ndst_port = 443\n\
+                      [[rule]]\naction = \"accept\"\n";
+    let accept_first = "[[rule]]\naction = \"accept\"\n\
+                        [[rule]]\naction = \"drop\"\ndst_port = 443\n";
+    assert_eq!(check(&syn(), &config(drop_first)), Verdict::Drop);
+    assert_eq!(check(&syn(), &config(accept_first)), Verdict::Accept);
+}
+
+#[test]
+fn default_verdict_when_nothing_matches() {
+    let text = "[general]\ndefault_verdict = \"drop\"\n\
+                [[rule]]\naction = \"accept\"\ndst_port = 22\n";
+    assert_eq!(check(&syn(), &config(text)), Verdict::Drop);
+    assert_eq!(check(&syn(), &config("")), Verdict::Accept);
+}
+
+#[test]
+fn example_config() {
+    let config = config(include_str!("../../layerwall.toml"));
+    assert_eq!(check(&dns(), &config), Verdict::Accept); // lan dns rule
+    assert_eq!(check(&syn(), &config), Verdict::Drop); // 443, not cloudflare
+}
