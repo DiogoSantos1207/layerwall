@@ -15,6 +15,13 @@ pub enum PcapError {
     },
 }
 
+#[derive(Debug)]
+pub enum EthernetError {
+    TooShort { got: usize },
+    //the number corresponding to the type (0x86dd for IPV6)
+    NotIpv4(u16),
+}
+
 //one captured packet
 #[derive(Debug)]
 pub struct Record {
@@ -43,6 +50,19 @@ fn read_u32(order: ByteOrder, bytes: &[u8], at: usize) -> u32 {
         ByteOrder::Little => u32::from_le_bytes(four),
         ByteOrder::Big => u32::from_be_bytes(four),
     }
+}
+
+//ethernet header, 14 bytes: dst mac, src mac, type
+pub fn strip_ethernet(frame: &[u8]) -> Result<&[u8], EthernetError> {
+    if frame.len() < 14 {
+        return Err(EthernetError::TooShort { got: frame.len() });
+    }
+    //type, network byte order
+    let ether_type = u16::from_be_bytes([frame[12], frame[13]]);
+    if ether_type != 0x0800 {
+        return Err(EthernetError::NotIpv4(ether_type));
+    }
+    Ok(&frame[14..])
 }
 
 //global header, 24 bytes: magic, version, unused, snaplen, link type
@@ -137,6 +157,19 @@ impl fmt::Display for PcapError {
                 f,
                 "packet {packet} is cut short, needed {needed} bytes, got {got}"
             ),
+        }
+    }
+}
+
+impl fmt::Display for EthernetError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            EthernetError::TooShort { got } => {
+                write!(f, "ethernet header too short, got {got} bytes, needed 14")
+            }
+            EthernetError::NotIpv4(ether_type) => {
+                write!(f, "not ipv4, ethernet type is {ether_type:#06x}")
+            }
         }
     }
 }

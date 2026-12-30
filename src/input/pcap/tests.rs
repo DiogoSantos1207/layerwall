@@ -122,3 +122,61 @@ fn bad_header_stops_before_records() {
     bytes[0] = 0;
     assert!(matches!(read_pcap(&bytes), Err(PcapError::BadMagic(_))));
 }
+
+//14-byte ethernet header with this type, then the payload
+fn frame(ether_type: [u8; 2], payload: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![0; 12]; // macs
+    bytes.extend(ether_type);
+    bytes.extend(payload);
+    bytes
+}
+
+#[test]
+fn every_curl_record_is_ipv4() {
+    for record in read_pcap(CURL).unwrap().records {
+        let ip = strip_ethernet(&record.data).unwrap();
+        assert_eq!(ip[0], 0x45); // version 4, ihl 5
+    }
+}
+
+#[test]
+fn stripped_record_parses() {
+    use crate::parser::{Transport, parse};
+    let first = &read_pcap(CURL).unwrap().records[0];
+    let packet = parse(strip_ethernet(&first.data).unwrap()).unwrap();
+    assert_eq!(
+        packet.ip.dst,
+        "1.1.1.1".parse::<std::net::Ipv4Addr>().unwrap()
+    );
+    assert!(matches!(packet.transport, Transport::Tcp(tcp) if tcp.dst_port == 443));
+}
+
+#[test]
+fn skips_ipv6_and_arp() {
+    assert!(matches!(
+        strip_ethernet(&frame([0x86, 0xdd], &[0x60])),
+        Err(EthernetError::NotIpv4(0x86dd))
+    ));
+    assert!(matches!(
+        strip_ethernet(&frame([0x08, 0x06], &[0])),
+        Err(EthernetError::NotIpv4(0x0806))
+    ));
+}
+
+#[test]
+fn rejects_short_frame() {
+    assert!(matches!(
+        strip_ethernet(&[0; 13]),
+        Err(EthernetError::TooShort { got: 13 })
+    ));
+}
+
+#[test]
+fn header_only_frame_is_empty() {
+    //ethernet is fine, parse() rejects the empty ipv4 part later
+    assert!(
+        strip_ethernet(&frame([0x08, 0x00], &[]))
+            .unwrap()
+            .is_empty()
+    );
+}
