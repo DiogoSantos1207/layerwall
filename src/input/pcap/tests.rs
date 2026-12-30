@@ -57,3 +57,68 @@ fn rejects_loopback_link_type() {
         Err(PcapError::BadLinkType(0))
     ));
 }
+
+#[test]
+fn reads_all_curl_records() {
+    let capture = read_pcap(CURL).unwrap();
+    assert_eq!(capture.records.len(), 31);
+    assert!(capture.cut.is_none());
+}
+
+#[test]
+fn first_record_header() {
+    let first = &read_pcap(CURL).unwrap().records[0];
+    assert_eq!(first.ts_sec, 1798573752);
+    assert_eq!(first.ts_usec, 663533);
+    assert_eq!(first.data.len(), 78); // syn: 14 ethernet + 20 ip + 44 tcp
+}
+
+#[test]
+fn timestamps_never_go_back() {
+    let records = read_pcap(CURL).unwrap().records;
+    for pair in records.windows(2) {
+        let before = (pair[0].ts_sec, pair[0].ts_usec);
+        let after = (pair[1].ts_sec, pair[1].ts_usec);
+        assert!(before <= after);
+    }
+}
+
+#[test]
+fn header_only_has_no_records() {
+    let capture = read_pcap(&CURL[..24]).unwrap();
+    assert!(capture.records.is_empty());
+    assert!(capture.cut.is_none());
+}
+
+#[test]
+fn cut_record_header() {
+    //10 of the 16 header bytes
+    let capture = read_pcap(&CURL[..34]).unwrap();
+    assert!(capture.records.is_empty());
+    assert!(matches!(
+        capture.cut,
+        Some(PcapError::RecordTooShort {
+            packet: 1,
+            needed: 16,
+            got: 10
+        })
+    ));
+}
+
+#[test]
+fn cut_packet_keeps_the_ones_before() {
+    //last byte of the last packet missing
+    let capture = read_pcap(&CURL[..CURL.len() - 1]).unwrap();
+    assert_eq!(capture.records.len(), 30);
+    assert!(matches!(
+        capture.cut,
+        Some(PcapError::RecordTooShort { packet: 31, .. })
+    ));
+}
+
+#[test]
+fn bad_header_stops_before_records() {
+    let mut bytes = CURL.to_vec();
+    bytes[0] = 0;
+    assert!(matches!(read_pcap(&bytes), Err(PcapError::BadMagic(_))));
+}

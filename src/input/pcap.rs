@@ -2,9 +2,32 @@ use std::fmt;
 
 #[derive(Debug)]
 pub enum PcapError {
-    HeaderTooShort { got: usize },
+    HeaderTooShort {
+        got: usize,
+    },
     BadMagic([u8; 4]),
     BadLinkType(u32),
+    //packet counts from 1
+    RecordTooShort {
+        packet: usize,
+        needed: usize,
+        got: usize,
+    },
+}
+
+//one captured packet
+#[derive(Debug)]
+pub struct Record {
+    pub ts_sec: u32,
+    pub ts_usec: u32,
+    pub data: Vec<u8>,
+}
+
+//records before the cut are kept, cut says where the file ended early
+#[derive(Debug)]
+pub struct Capture {
+    pub records: Vec<Record>,
+    pub cut: Option<PcapError>,
 }
 
 //pcap numbers use the byte order of the computer that made the capture
@@ -44,6 +67,50 @@ fn read_global_header(bytes: &[u8]) -> Result<ByteOrder, PcapError> {
     Ok(order)
 }
 
+//global header, then records until the end of the file
+pub fn read_pcap(bytes: &[u8]) -> Result<Capture, PcapError> {
+    let order = read_global_header(bytes)?;
+    let mut records = Vec::new();
+    let mut cut = None;
+    let mut at = 24;
+
+    while at < bytes.len() {
+        let packet = records.len() + 1;
+        //record header, 16 bytes: ts_sec, ts_usec, incl_len, orig_len
+        let left = bytes.len() - at;
+        if left < 16 {
+            cut = Some(PcapError::RecordTooShort {
+                packet,
+                needed: 16,
+                got: left,
+            });
+            break;
+        }
+        let ts_sec = read_u32(order, bytes, at);
+        let ts_usec = read_u32(order, bytes, at + 4);
+        let incl_len = read_u32(order, bytes, at + 8) as usize;
+        at += 16;
+
+        //packet bytes
+        let left = bytes.len() - at;
+        if left < incl_len {
+            cut = Some(PcapError::RecordTooShort {
+                packet,
+                needed: incl_len,
+                got: left,
+            });
+            break;
+        }
+        records.push(Record {
+            ts_sec,
+            ts_usec,
+            data: bytes[at..at + incl_len].to_vec(),
+        });
+        at += incl_len;
+    }
+    Ok(Capture { records, cut })
+}
+
 impl fmt::Display for PcapError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
@@ -62,6 +129,14 @@ impl fmt::Display for PcapError {
                     "link type {link_type} is not supported, only 1 (ethernet)"
                 )
             }
+            PcapError::RecordTooShort {
+                packet,
+                needed,
+                got,
+            } => write!(
+                f,
+                "packet {packet} is cut short, needed {needed} bytes, got {got}"
+            ),
         }
     }
 }
