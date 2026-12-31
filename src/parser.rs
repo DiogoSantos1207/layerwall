@@ -59,14 +59,14 @@ pub fn parse_ipv4_header(vec: &[u8]) -> Result<Ipv4Header, ParseError> {
         dst,
     })
 }
-#[derive(Debug)]
-struct TcpFlags {
-    urg: bool,
-    ack: bool,
-    psh: bool,
-    rst: bool,
-    syn: bool,
-    fin: bool,
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TcpFlags {
+    pub urg: bool,
+    pub ack: bool,
+    pub psh: bool,
+    pub rst: bool,
+    pub syn: bool,
+    pub fin: bool,
 }
 
 #[derive(Debug)]
@@ -76,7 +76,7 @@ pub struct TcpHeader {
     sequence_number: u32,
     acknowledgment_number: u32,
     data_offset: u8,
-    flags: TcpFlags,
+    pub flags: TcpFlags,
     window: u16,
 }
 fn create_tcp_flag_struct(slice: &u8) -> TcpFlags {

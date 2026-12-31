@@ -213,3 +213,29 @@ fn example_config() {
     assert_eq!(check(&dns(), &config), Verdict::Accept); // lan dns rule
     assert_eq!(check(&syn(), &config), Verdict::Drop); // 443, not cloudflare
 }
+
+#[test]
+fn land_attack_is_dropped() {
+    let mut packet = syn();
+    packet.ip.dst = packet.ip.src;
+    assert_eq!(check(&packet, &config("")), Verdict::Drop);
+}
+
+#[test]
+fn port_zero_is_dropped() {
+    let mut tcp_src = syn();
+    if let Transport::Tcp(tcp) = &mut tcp_src.transport {
+        tcp.src_port = 0;
+    }
+    let mut udp_dst = dns();
+    if let Transport::Udp(udp) = &mut udp_dst.transport {
+        udp.dst_port = 0;
+    }
+    assert_eq!(check(&tcp_src, &config("")), Verdict::Drop);
+    assert_eq!(check(&udp_dst, &config("")), Verdict::Drop);
+}
+
+#[test]
+fn ping_has_no_ports_so_port_zero_skips_it() {
+    assert_eq!(check(&ping(), &config("")), Verdict::Accept);
+}

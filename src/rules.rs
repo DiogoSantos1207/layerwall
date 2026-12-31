@@ -122,10 +122,20 @@ fn from_cloudflare(ip: Ipv4Addr) -> bool {
     CLOUDFLARE.iter().any(|net| net.contains(&ip))
 }
 
-//order: bogons, origin lockdown, rules (first match), default
+//order: bogons, land, port 0, origin lockdown, rules (first match), default
 pub fn check(packet: &Packet, config: &Config) -> Verdict {
     //bogons
     if is_bogon(packet.ip.src) {
+        return Verdict::Drop;
+    }
+    //land attack: a packet from a host to itself
+    if packet.ip.src == packet.ip.dst {
+        return Verdict::Drop;
+    }
+    //port 0 is reserved, real traffic never uses it
+    if let Some((src_port, dst_port)) = ports(&packet.transport)
+        && (src_port == 0 || dst_port == 0)
+    {
         return Verdict::Drop;
     }
     //origin lockdown, only for packets with ports
