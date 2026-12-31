@@ -239,3 +239,21 @@ fn port_zero_is_dropped() {
 fn ping_has_no_ports_so_port_zero_skips_it() {
     assert_eq!(check(&ping(), &config("")), Verdict::Accept);
 }
+
+#[test]
+fn udp_source_port_zero_is_allowed() {
+    let mut packet = dns();
+    if let Transport::Udp(udp) = &mut packet.transport {
+        udp.src_port = 0;
+    }
+    assert_eq!(check(&packet, &config("")), Verdict::Accept);
+}
+
+#[test]
+fn tcp_destination_port_zero_is_dropped() {
+    let mut packet = syn();
+    if let Transport::Tcp(tcp) = &mut packet.transport {
+        tcp.dst_port = 0;
+    }
+    assert_eq!(check(&packet, &config("")), Verdict::Drop);
+}

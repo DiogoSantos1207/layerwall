@@ -128,14 +128,19 @@ pub fn check(packet: &Packet, config: &Config) -> Verdict {
     if is_bogon(packet.ip.src) {
         return Verdict::Drop;
     }
-    //land attack: a packet from a host to itself
+    //policy: same source and destination ip, any protocol
+    //traffic from the network never looks like this, the land attack does
     if packet.ip.src == packet.ip.dst {
         return Verdict::Drop;
     }
-    //port 0 is reserved, real traffic never uses it
-    if let Some((src_port, dst_port)) = ports(&packet.transport)
-        && (src_port == 0 || dst_port == 0)
-    {
+    //protocol validity: port 0 is reserved
+    //udp source port 0 is allowed, it means no reply is expected (rfc 768)
+    let port_zero = match &packet.transport {
+        Transport::Tcp(tcp) => tcp.src_port == 0 || tcp.dst_port == 0,
+        Transport::Udp(udp) => udp.dst_port == 0,
+        Transport::Other(_) => false,
+    };
+    if port_zero {
         return Verdict::Drop;
     }
     //origin lockdown, only for packets with ports

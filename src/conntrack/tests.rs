@@ -53,6 +53,12 @@ fn syn_fin_and_syn_rst_are_invalid() {
 }
 
 #[test]
+fn fin_rst_is_invalid() {
+    assert!(invalid_flags(&flags(&["fin", "rst"])));
+    assert!(invalid_flags(&flags(&["fin", "rst", "ack"])));
+}
+
+#[test]
 fn missing_ack_is_invalid() {
     for names in [
         &["fin"][..], // nmap -sF
@@ -87,22 +93,40 @@ fn every_curl_packet_is_valid() {
     }
 }
 
-//kind
+//classify
 
 #[test]
 fn kinds() {
-    assert_eq!(kind(&flags(&["syn"])), Kind::Syn);
-    assert_eq!(kind(&flags(&["syn", "ack"])), Kind::SynAck);
-    assert_eq!(kind(&flags(&["ack"])), Kind::Ack);
-    assert_eq!(kind(&flags(&["psh", "ack"])), Kind::Ack); // data
-    assert_eq!(kind(&flags(&["fin", "ack"])), Kind::Fin);
-    assert_eq!(kind(&flags(&["rst", "ack"])), Kind::Rst);
-    assert_eq!(kind(&flags(&["psh"])), Kind::Other);
+    let kind = |names: &[&str]| classify(&flags(names)).unwrap();
+    assert_eq!(kind(&["syn"]), Kind::Syn);
+    assert_eq!(kind(&["syn", "ack"]), Kind::SynAck);
+    assert_eq!(kind(&["ack"]), Kind::Ack);
+    assert_eq!(kind(&["psh", "ack"]), Kind::Ack); // data
+    assert_eq!(kind(&["fin", "ack"]), Kind::Fin);
+    assert_eq!(kind(&["rst"]), Kind::Rst);
+    assert_eq!(kind(&["rst", "ack"]), Kind::Rst);
+}
+
+#[test]
+fn invalid_flags_get_no_kind() {
+    for names in [
+        &[][..],
+        &["psh"],
+        &["fin"],
+        &["syn", "fin"],
+        &["fin", "rst", "ack"],
+    ] {
+        assert_eq!(
+            classify(&flags(names)),
+            Err(DropReason::InvalidFlags),
+            "{names:?}"
+        );
+    }
 }
 
 #[test]
 fn curl_kinds_in_order() {
-    let kinds: Vec<Kind> = curl_flags().iter().map(kind).collect();
+    let kinds: Vec<Kind> = curl_flags().iter().map(|f| classify(f).unwrap()).collect();
     assert_eq!(kinds.len(), 27); // 31 packets, 4 of them icmp
     assert_eq!(&kinds[..3], &[Kind::Syn, Kind::SynAck, Kind::Ack]);
     assert_eq!(&kinds[24..], &[Kind::Fin, Kind::Fin, Kind::Ack]);
